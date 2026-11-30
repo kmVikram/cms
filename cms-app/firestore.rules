@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAndActive() {
+      return request.auth != null && request.auth.token.active == true;
+    }
+
+    function isAdmin() {
+      return signedInAndActive() && request.auth.token.roles is list
+        && request.auth.token.roles.hasAny(['admin']);
+    }
+
+    function canReadTask(taskId) {
+      let task = get(/databases/$(database)/documents/tasks/$(taskId));
+      return signedInAndActive() && task.data.visibleTo is list
+        && request.auth.uid in task.data.visibleTo;
+    }
+
+    match /tasks/{taskId} {
+      allow get, list: if signedInAndActive()
+        && resource.data.visibleTo is list
+        && request.auth.uid in resource.data.visibleTo;
+      allow create, update, delete: if false;
+
+      match /{subcollection}/{documentId} {
+        allow get, list: if canReadTask(taskId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /users/{uid} {
+      allow get: if signedInAndActive() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /userProfiles/{uid} {
+      allow get, list: if signedInAndActive();
+      allow write: if false;
+    }
+
+    match /releaseCalendar/{taskId} {
+      allow get, list: if signedInAndActive();
+      allow write: if false;
+    }
+
+    match /config/{configId} {
+      allow get, list: if signedInAndActive();
+      allow write: if false;
+    }
+
+    match /users/{uid}/savedViews/{viewId} {
+      allow get, list: if signedInAndActive() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /invites/{inviteId} {
+      allow get, list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /audit/{eventId} {
+      allow get, list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /mutationReceipts/{uid}/requests/{mutationId} {
+      allow read, write: if false;
+    }
+  }
+}
